@@ -40,10 +40,14 @@ def setup_logger(name: str = "codetracex", level: int = logging.INFO) -> logging
             rich_tracebacks=True,
             tracebacks_show_locals=False,
         )
-        handler.setFormatter(logging.Formatter("%(message)s"))
         logger.addHandler(handler)
         logger.setLevel(level)
     return logger
+
+
+def get_logger(name: str = "codetracex", level: int = logging.INFO) -> logging.Logger:
+    """Convenience alias for setup_logger."""
+    return setup_logger(name=name, level=level)
 
 
 logger = setup_logger()
