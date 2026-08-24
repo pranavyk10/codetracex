@@ -15,6 +15,7 @@ from codetracex.models.base import ChatMessage
 from codetracex.models.llm_client import LLMClient, OllamaProvider
 from codetracex.cli.doctor import run_doctor
 from codetracex.cli.benchmark_cmd import run_benchmark_suite
+from codetracex.cli.ingest_cmd import run_ingest
 
 app = typer.Typer(
     name="codetracex",
@@ -140,6 +141,25 @@ def chat(
         except (KeyboardInterrupt, EOFError):
             console.print("\n[yellow]Session interrupted.[/yellow]")
             break
+
+
+@app.command()
+def ingest(
+    path: str = typer.Argument(".", help="Path to repository root to ingest"),
+    repo_id: Optional[str] = typer.Option(None, "--repo-id", "-r", help="Custom identifier for repository"),
+    include_git: bool = typer.Option(True, "--git/--no-git", help="Extract Git commit history and churn stats"),
+    max_commits: int = typer.Option(50, "--max-commits", "-c", help="Max commits to extract from Git log"),
+    output_json: Optional[str] = typer.Option(None, "--output-json", "-o", help="Save extracted symbols and stats to a JSON file"),
+):
+    """Scan and ingest repository codebase into AST symbol chunks & Git metadata."""
+    print_banner()
+    run_ingest(
+        path=path,
+        repo_id=repo_id,
+        include_git=include_git,
+        max_commits=max_commits,
+        output_json=output_json,
+    )
 
 
 @app.command()
