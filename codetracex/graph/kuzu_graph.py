@@ -6,6 +6,7 @@ Embedded C++ Graph Database storing AST symbol hierarchies, call graphs, routes,
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 import kuzu
@@ -31,6 +32,9 @@ class KuzuGraphStore:
     Manages structural code entities, call-chains, API routes, and schema modifications.
     """
 
+    _shared_databases: Dict[str, kuzu.Database] = {}
+    _db_lock: threading.Lock = threading.Lock()
+
     def __init__(self, db_path: Optional[Path | str] = None, settings: Optional[Settings] = None):
         self.settings = settings or get_settings()
         if db_path:
@@ -48,8 +52,11 @@ class KuzuGraphStore:
     def conn(self) -> kuzu.Connection:
         """Get or initialize Kùzu connection."""
         if self._conn is None:
-            if self._db is None:
-                self._db = kuzu.Database(str(self.db_path))
+            db_key = str(self.db_path.resolve())
+            with self._db_lock:
+                if db_key not in self._shared_databases:
+                    self._shared_databases[db_key] = kuzu.Database(db_key)
+                self._db = self._shared_databases[db_key]
             self._conn = kuzu.Connection(self._db)
         return self._conn
 
@@ -137,6 +144,7 @@ class KuzuGraphStore:
                         f"name: '{self._sanitize(n.name)}', qualified_name: '{self._sanitize(n.properties.get('qualified_name', n.name))}', "
                         f"file_path: '{self._sanitize(n.file_path)}', start_line: {n.start_line or 0}, "
                         f"end_line: {n.end_line or 0}, signature: '{self._sanitize(n.properties.get('signature', ''))}', "
+        
                         f"docstring: '{self._sanitize(n.properties.get('docstring', ''))}', is_async: {is_async}}})"
                     )
                 elif n.node_type == GraphNodeType.API_ENDPOINT:

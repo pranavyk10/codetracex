@@ -281,9 +281,14 @@ def test_anti_hallucination_refusal_detection():
 
 def test_scorecard_and_report_aggregation():
     """Test aggregation of case results into LevelScorecards and EvalSuiteReport."""
+    from unittest.mock import MagicMock
     from codetracex.evaluation.rag_evaluator import RAGEvaluator
 
-    evaluator = RAGEvaluator()
+    evaluator = RAGEvaluator(
+        graph_engine=MagicMock(),
+        retriever=MagicMock(),
+        reasoning_engine=MagicMock(),
+    )
     sample_results = [
         EvalCaseResult(
             case_id="L1_001",
