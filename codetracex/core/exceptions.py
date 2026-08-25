@@ -38,3 +38,28 @@ class EmbeddingDimensionMismatchError(EmbeddingError):
 class HardwareDetectionError(CodeTraceXError):
     """Raised when hardware detection encounters an unrecoverable failure."""
     pass
+
+
+class StorageError(CodeTraceXError):
+    """Base exception for all storage engine operations."""
+    pass
+
+
+class LexicalStoreError(StorageError):
+    """Raised when SQLite BM25 / FTS operations fail."""
+    pass
+
+
+class VectorStoreError(StorageError):
+    """Raised when LanceDB vector storage operations fail."""
+    pass
+
+
+class GraphError(StorageError):
+    """Raised when KùzuDB graph operations or Cypher queries fail."""
+    pass
+
+
+class ResolutionError(CodeTraceXError):
+    """Raised when call graph or route resolution fails."""
+    pass
