@@ -10,18 +10,26 @@ from rich.text import Text
 from codetracex import __version__
 from codetracex.config.settings import get_settings
 from codetracex.core.logger import console
-from codetracex.core.hardware import detect_hardware
 from codetracex.models.base import ChatMessage
 from codetracex.models.llm_client import LLMClient, OllamaProvider
 from codetracex.cli.doctor import run_doctor
 from codetracex.cli.benchmark_cmd import run_benchmark_suite
 from codetracex.cli.ingest_cmd import run_ingest
 from codetracex.cli.retrieve_cmd import run_retrieve
+from codetracex.cli.query_cmd import run_query
+from codetracex.cli.investigate_cmd import run_investigate
+from codetracex.cli.impact_cmd import run_impact
+from codetracex.cli.git_why_cmd import run_git_why
+from codetracex.cli.eval_cmd import run_eval
+from codetracex.cli.editor import open_in_editor, set_preferred_editor, detect_installed_editors, get_preferred_editor
+from codetracex.cli.theme import get_active_theme, set_active_theme, AVAILABLE_THEMES
+from codetracex.cli.repl import run_repl
 
 app = typer.Typer(
     name="codetracex",
     help="CodeTraceX: Production Codebase Intelligence & Software Engineering Graph-RAG Platform",
     add_completion=False,
+    invoke_without_command=True,
 )
 
 
@@ -33,6 +41,167 @@ def print_banner():
     banner_text.append("-- Codebase Intelligence & Graph RAG Engine\n", style="dim")
     banner_text.append("Engineered for 100% Local GPU Inference (RTX 3050 4GB / 16GB RAM)", style="italic green")
     console.print(Panel(banner_text, border_style="cyan"))
+
+
+@app.callback()
+def main_callback(
+    ctx: typer.Context,
+    version_flag: bool = typer.Option(False, "--version", "-v", help="Display version and exit"),
+):
+    """Entrypoint callback. If no subcommand provided, launch interactive REPL."""
+    if version_flag:
+        console.print(f"[bold cyan]CodeTraceX[/bold cyan] version [green]{__version__}[/green]")
+        raise typer.Exit()
+
+    if ctx.invoked_subcommand is None:
+        # Default behavior: start interactive REPL
+        run_repl()
+
+
+@app.command()
+def repl(
+    repo_id: Optional[str] = typer.Option(None, "--repo-id", "-r", help="Repository identifier"),
+    model: Optional[str] = typer.Option(None, "--model", "-m", help="Target model identifier"),
+):
+    """Launch interactive terminal REPL shell with slash commands and auto-completion."""
+    run_repl(repo_id=repo_id, model=model)
+
+
+@app.command()
+def query(
+    query_str: str = typer.Argument(..., help="Question or query to ask the codebase"),
+    repo_id: Optional[str] = typer.Option(None, "--repo-id", "-r", help="Repository identifier"),
+    model: Optional[str] = typer.Option(None, "--model", "-m", help="Target model identifier"),
+    max_tokens: Optional[int] = typer.Option(None, "--max-tokens", help="Max context tokens"),
+    as_json: bool = typer.Option(False, "--json", help="Output result as JSON for CI/CD"),
+    open_first: bool = typer.Option(False, "--open", "-o", help="Open primary citation in code editor"),
+):
+    """Ask questions with 100% grounded citations and line-range code snippets."""
+    if not as_json:
+        print_banner()
+    run_query(
+        query=query_str,
+        repo_id=repo_id,
+        model=model,
+        max_tokens=max_tokens,
+        as_json=as_json,
+        auto_open_first=open_first,
+    )
+
+
+@app.command(name="ask")
+def ask(
+    query_str: str = typer.Argument(..., help="Question or query to ask the codebase"),
+    repo_id: Optional[str] = typer.Option(None, "--repo-id", "-r", help="Repository identifier"),
+    model: Optional[str] = typer.Option(None, "--model", "-m", help="Target model identifier"),
+    as_json: bool = typer.Option(False, "--json", help="Output result as JSON for CI/CD"),
+):
+    """Alias for 'query' command."""
+    if not as_json:
+        print_banner()
+    run_query(query=query_str, repo_id=repo_id, model=model, as_json=as_json)
+
+
+@app.command()
+def investigate(
+    query_str: str = typer.Argument(..., help="Investigation objective or hypothesis"),
+    repo_id: Optional[str] = typer.Option(None, "--repo-id", "-r", help="Repository identifier"),
+    model: Optional[str] = typer.Option(None, "--model", "-m", help="Target model identifier"),
+    max_steps: int = typer.Option(8, "--max-steps", "-s", help="Max ReAct investigation steps"),
+    as_json: bool = typer.Option(False, "--json", help="Output result as JSON for CI/CD"),
+):
+    """Run Autonomous Investigation Agent (ReAct) with live step tracing and tool calls."""
+    if not as_json:
+        print_banner()
+    run_investigate(
+        query=query_str,
+        repo_id=repo_id,
+        model=model,
+        max_steps=max_steps,
+        as_json=as_json,
+    )
+
+
+@app.command()
+def impact(
+    symbol: str = typer.Argument(..., help="Target function, class, or symbol name to analyze"),
+    repo_id: Optional[str] = typer.Option(None, "--repo-id", "-r", help="Repository identifier"),
+    model: Optional[str] = typer.Option(None, "--model", "-m", help="Target model identifier"),
+    as_json: bool = typer.Option(False, "--json", help="Output result as JSON for CI/CD"),
+):
+    """Compute blast radius and change risk for a target symbol."""
+    if not as_json:
+        print_banner()
+    run_impact(symbol=symbol, repo_id=repo_id, model=model, as_json=as_json)
+
+
+@app.command(name="git-why")
+def git_why(
+    target: str = typer.Argument(..., help="File:line or question explaining historical change rationale"),
+    repo_id: Optional[str] = typer.Option(None, "--repo-id", "-r", help="Repository identifier"),
+    model: Optional[str] = typer.Option(None, "--model", "-m", help="Target model identifier"),
+    as_json: bool = typer.Option(False, "--json", help="Output result as JSON for CI/CD"),
+):
+    """Trace historical Git commits, author blame, and architectural rationale."""
+    if not as_json:
+        print_banner()
+    run_git_why(target_or_query=target, repo_id=repo_id, model=model, as_json=as_json)
+
+
+@app.command(name="eval")
+def eval_cmd(
+    level: Optional[int] = typer.Option(None, "--level", "-l", help="Specific complexity level (1 to 8)"),
+    max_cases: Optional[int] = typer.Option(None, "--max-cases", "-c", help="Max cases per level"),
+    repo_id: Optional[str] = typer.Option(None, "--repo-id", "-r", help="Repository identifier"),
+    model: Optional[str] = typer.Option(None, "--model", "-m", help="Target model identifier"),
+    as_json: bool = typer.Option(False, "--json", help="Output results as structured JSON"),
+    output_markdown: Optional[str] = typer.Option(None, "--output-markdown", "-o", help="Save markdown scorecard to file"),
+):
+    """Run the 8-Level RAG Evaluation Suite and generate performance scorecards."""
+    if not as_json:
+        print_banner()
+    run_eval(
+        level=level,
+        max_cases=max_cases,
+        repo_id=repo_id,
+        model=model,
+        as_json=as_json,
+        output_markdown=output_markdown,
+    )
+
+
+@app.command(name="open")
+def open_cmd(
+    target: str = typer.Argument(..., help="File path with optional line number (e.g. app/main.py:42)"),
+    editor: Optional[str] = typer.Option(None, "--editor", "-e", help="Editor key (code, cursor, nvim, vim, sublime, pycharm, idea)"),
+):
+    """Open file directly at line in your configured code editor."""
+    success = open_in_editor(target, editor=editor)
+    if success:
+        console.print(f"[green]Opened {target} in editor.[/green]")
+
+
+@app.command()
+def theme(
+    name: Optional[str] = typer.Argument(None, help="Theme name to activate"),
+):
+    """View or switch syntax highlighting color theme."""
+    if not name:
+        current = get_active_theme()
+        console.print(f"[bold cyan]Current Active Theme:[/bold cyan] [green]{current}[/green]")
+        table = Table(title="Available Syntax Highlighting Themes", header_style="bold cyan")
+        table.add_column("Theme Name", style="white")
+        table.add_column("Status", style="bold")
+        for t in AVAILABLE_THEMES:
+            is_active = "[green]Active[/green]" if t == current else "[dim]-[/dim]"
+            table.add_row(t, is_active)
+        console.print(table)
+        console.print("[dim]Switch theme with: codetracex theme <theme_name>[/dim]")
+    else:
+        if set_active_theme(name):
+            console.print(f"[green]Theme updated to:[/green] [bold]{name}[/bold]")
+        else:
+            console.print(f"[red]Unknown theme '{name}'. Available: {', '.join(AVAILABLE_THEMES)}[/red]")
 
 
 @app.command()
@@ -314,4 +483,3 @@ def version():
 
 if __name__ == "__main__":
     app()
-
