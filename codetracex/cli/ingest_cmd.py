@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple, Dict, Any
 from rich.panel import Panel
 from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 from rich.table import Table
 from codetracex.core.logger import console
+from codetracex.graph.graph_engine import GraphEngine
 from codetracex.ingestion.pipeline import IngestionPipeline
 from codetracex.ingestion.schema import RepositoryIngestResult
 
@@ -21,10 +22,12 @@ def run_ingest(
     repo_id: Optional[str] = None,
     include_git: bool = True,
     max_commits: int = 50,
+    build_graph: bool = True,
+    skip_embeddings: bool = False,
     output_json: Optional[str] = None,
-) -> RepositoryIngestResult:
+) -> Tuple[RepositoryIngestResult, Optional[dict]]:
     """
-    Execute repository scanning and AST symbol extraction.
+    Execute repository scanning, AST symbol extraction, and Knowledge Graph indexing.
     """
     target_path = Path(path).resolve()
     if not target_path.exists():
@@ -35,8 +38,9 @@ def run_ingest(
     console.print(
         Panel(
             f"[bold cyan]Scanning & Ingesting Repository:[/bold cyan] [green]{target_path}[/green]\n"
-            f"[bold white]Repo ID:[/bold white] {actual_repo_id} | [bold white]Git Ingestion:[/bold white] {'Enabled' if include_git else 'Disabled'}",
-            title="[CodeTraceX] Structural Ingestion Pipeline",
+            f"[bold white]Repo ID:[/bold white] {actual_repo_id} | [bold white]Git Ingestion:[/bold white] {'Enabled' if include_git else 'Disabled'} | "
+            f"[bold white]Knowledge Graph:[/bold white] {'Enabled (BM25 + KùzuDB' + ('' if skip_embeddings else ' + LanceDB') + ')' if build_graph else 'Disabled'}",
+            title="[CodeTraceX] Structural Ingestion & Knowledge Graph Pipeline",
             border_style="cyan",
         )
     )
@@ -67,7 +71,7 @@ def run_ingest(
             progress_callback=on_progress,
         )
 
-    # Render Summary Table
+    # Render Ingestion Summary Table
     summary_table = Table(title="[Repository Ingestion Summary]", header_style="bold cyan")
     summary_table.add_column("Metric", style="white")
     summary_table.add_column("Value", style="bold green")
@@ -77,8 +81,45 @@ def run_ingest(
     summary_table.add_row("Files Scanned & Parsed", str(result.total_files_parsed))
     summary_table.add_row("Total Symbols Extracted", str(result.total_symbols))
     summary_table.add_row("Git History Ingested", f"{len(result.git_commits)} commits" if result.git_available else "Not a Git repo")
-    summary_table.add_row("Pipeline Duration", f"{result.duration_seconds:.2f}s")
+    summary_table.add_row("AST Pipeline Duration", f"{result.duration_seconds:.2f}s")
     console.print(summary_table)
+
+    # 2. Knowledge Graph Indexing
+    graph_summary = None
+    if build_graph:
+        console.print("\n[bold cyan]Building Code Knowledge Graph (BM25 + Vectors + KùzuDB)...[/bold cyan]")
+        graph_engine = GraphEngine()
+
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
+            TimeElapsedColumn(),
+            console=console,
+        ) as progress:
+            g_task = progress.add_task("Indexing Knowledge Graph...", total=100)
+
+            def on_graph_progress(desc: str, current: int, total: int):
+                progress.update(g_task, total=total, completed=current, description=f"[cyan]{desc}[/cyan]")
+
+            graph_summary = graph_engine.index_repository(
+                ingest_result=result,
+                skip_embeddings=skip_embeddings,
+                progress_callback=on_graph_progress,
+            )
+
+        # Render Knowledge Graph Stats Table
+        graph_table = Table(title="[Code Knowledge Graph Index Summary]", header_style="bold green")
+        graph_table.add_column("Graph Store / Entity", style="cyan")
+        graph_table.add_column("Indexed Count", justify="right", style="bold white")
+
+        graph_table.add_row("SQLite FTS5 (BM25 Symbols)", str(graph_summary.get("symbols_indexed_bm25", 0)))
+        graph_table.add_row("LanceDB (Vector Embeddings)", str(graph_summary.get("symbols_indexed_vector", 0)))
+        graph_table.add_row("KùzuDB (Graph Nodes)", str(graph_summary.get("graph_nodes_inserted", 0)))
+        graph_table.add_row("KùzuDB (Relationships/Edges)", str(graph_summary.get("graph_edges_inserted", 0)))
+        graph_table.add_row("Total Graph Build Time", f"{graph_summary.get('duration_seconds', 0.0):.2f}s")
+        console.print(graph_table)
 
     # Render Symbols by Type
     if result.symbols_by_type:
@@ -90,16 +131,6 @@ def run_ingest(
             type_table.add_row(sym_type.replace("_", " ").title(), str(count))
         console.print(type_table)
 
-    # Render Symbols by Language
-    if result.symbols_by_language:
-        lang_table = Table(title="[Extracted Symbols by Language]", header_style="bold magenta")
-        lang_table.add_column("Language", style="magenta")
-        lang_table.add_column("Count", justify="right", style="bold white")
-
-        for lang, count in sorted(result.symbols_by_language.items(), key=lambda x: x[1], reverse=True):
-            lang_table.add_row(lang.title(), str(count))
-        console.print(lang_table)
-
     # Optional JSON output
     if output_json:
         out_path = Path(output_json).resolve()
@@ -107,4 +138,5 @@ def run_ingest(
         out_path.write_text(result.model_dump_json(indent=2), encoding="utf-8")
         console.print(f"[bold green]Saved ingestion metadata to:[/bold green] {out_path}")
 
-    return result
+    return result, graph_summary
+
